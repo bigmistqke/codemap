@@ -8,13 +8,14 @@ Say a file starts with
 /** Tells which agent wrote each message in a chat. */
 ```
 
-Then `codemap` lists it next to every other file with its line, and an agent finds the file it needs without opening the large ones. Nothing is generated or committed, so the map cannot go stale: change the file's header, and the map changes.
+Then `codemap` lists it next to every other file, with its line, and an agent finds the file it needs without opening the large ones. Nothing is generated or committed, so the map cannot go stale: change the file's header, and the map changes.
 
 ```
-$ codemap
-plugins/chat
-  authors.ts   Tells which agent wrote each message in a chat.
-  index.ts     The chat plugin: a chat between the reader and the agent.
+$ codemap plugins/chat
+.
+  authors.ts  Tells which agent wrote each message in a chat, so each shows as itself.
+  autosize.ts  A textarea that grows with its text.
+  client.tsx  The chat block's browser islands.
 ```
 
 ## Install
