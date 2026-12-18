@@ -1,0 +1,37 @@
+{
+  "name": "@bigmistqke/codemap",
+  "version": "0.1.0",
+  "description": "A map of a codebase from the one-line JSDoc header at the top of each source file, and the exports of any one file.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bigmistqke/codemap.git",
+    "directory": "packages/codemap"
+  },
+  "type": "module",
+  "bin": {
+    "codemap": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "typescript": "^5.8.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "vitest": "^3.1.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
