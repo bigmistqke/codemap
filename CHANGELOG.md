@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- The install is much smaller: files are read with the oxc parser, not the `typescript` package, so nothing needs TypeScript at run time.
+- A constant now shows the type it is written with, or for an arrow function its parameters, as in `const double = (n: number) =>`; it no longer shows a type the compiler worked out, so `export const answer = 42` is listed as `const answer`.
+
 ## 0.1.0
 
 First release.
