@@ -2,7 +2,30 @@
 
 An agent skill and a command line tool that answer "which file does what" from the one-line JSDoc header at the top of each source file, so a codebase needs no hand-kept map.
 
+Say a file starts with
+
+```ts
+/** Tells which agent wrote each message in a chat. */
+```
+
+Then `codemap` lists it next to every other file with its line, and an agent finds the file it needs without opening the large ones. Nothing is generated or committed, so the map cannot go stale: change the file's header, and the map changes.
+
+```
+$ codemap
+plugins/chat
+  authors.ts   Tells which agent wrote each message in a chat.
+  index.ts     The chat plugin: a chat between the reader and the agent.
+```
+
 ## Install
+
+The command, in a project:
+
+```
+npm add -D @bigmistqke/codemap
+```
+
+The skill, which tells an agent to use it:
 
 Any agent that reads [Agent Skills](https://agentskills.io):
 
@@ -30,6 +53,8 @@ Covered: every git-tracked `.ts`, `.tsx` and `.js` file that is not a test. A `c
 
 - [`skills/codemap`](skills/codemap/SKILL.md): when to run the command, and how to write a header.
 - [`packages/codemap`](packages/codemap): the command, published as `@bigmistqke/codemap`.
+
+To fail CI on a file without a header, run `codemap --check` there, for example as part of an `npm run check`.
 
 ## Development
 
