@@ -1,7 +1,6 @@
-/** The exports of one file, each with its signature and the first line of its JSDoc, read with the oxc parser. */
-import fs from 'node:fs'
+/** The exports of one file, each with its signature and the first line of its JSDoc, read with the TypeScript compiler API. */
 import path from 'node:path'
-import { parseSync } from 'oxc-parser'
+import ts from 'typescript'
 
 export interface ExportInfo {
   kind: 'function' | 'const' | 'type' | 'interface' | 'class' | 'enum' | 'default' | 'reexport'
@@ -10,87 +9,73 @@ export interface ExportInfo {
   summary?: string
 }
 
-/** The parts of a syntax tree node that are read here. */
-interface Node {
-  type: string
-  start: number
-  end: number
-  [key: string]: any
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+function summaryOf(node: ts.Node): string | undefined {
+  const docs = (node as { jsDoc?: ts.JSDoc[] }).jsDoc
+  const doc = docs?.[docs.length - 1]
+  if (!doc) return undefined
+  const text = typeof doc.comment === 'string' ? doc.comment : ts.getTextOfJSDocComment(doc.comment)
+  return text?.split('\n').map(l => l.trim()).find(Boolean)
 }
 
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
-const stripExport = (text: string) => text.replace(/^export\s+(default\s+)?/, '')
+/** The source of a node from its start up to (not including) `end`, without its leading comments and modifiers noise. */
+function head(sf: ts.SourceFile, node: ts.Node, end: number): string {
+  return squash(sf.text.slice(node.getStart(sf), end)).replace(/\s*[{;]$/, '')
+}
 
-/** Every export of the file, in source order. Constants show the type they are written with, never one inferred. */
+const isExported = (node: ts.Node) => !!ts.getModifiers(node as ts.HasModifiers)?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)
+const isDefault = (node: ts.Node) => !!ts.getModifiers(node as ts.HasModifiers)?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword)
+
+/** Every export of the file, in source order. */
 export function exportsOf(file: string): ExportInfo[] {
-  const source = fs.readFileSync(path.resolve(file), 'utf8')
-  const { program, comments } = parseSync(path.basename(file), source)
-  const text = (from: number, to: number) => squash(source.slice(from, to))
-  const slice = (node: Node) => source.slice(node.start, node.end)
-
-  /** The first line of the JSDoc block right before a node, with only whitespace between. */
-  const summaryBefore = (node: Node): string | undefined => {
-    const doc = [...comments].reverse().find(c => c.type === 'Block' && c.value.startsWith('*') && c.end <= node.start && !source.slice(c.end, node.start).trim())
-    return doc?.value.split('\n').map(l => l.replace(/^\s*\*+ ?/, '').trim()).find(Boolean)
-  }
-
-  const nameOf = (n: Node) => n.name ?? n.value
-  const docs = new Map<string, string | undefined>()
-  for (const st of program.body as Node[]) {
-    const decl: Node = st.declaration ?? st
-    const doc = summaryBefore(st)
-    if (decl.id?.name) docs.set(decl.id.name, doc)
-    if (decl.type === 'VariableDeclaration') for (const d of decl.declarations) if (d.id.type === 'Identifier') docs.set(d.id.name, doc)
-  }
-
+  const program = ts.createProgram([path.resolve(file)], { allowJs: true, noResolve: true, skipLibCheck: true, noEmit: true, target: ts.ScriptTarget.ES2022 })
+  const sf = program.getSourceFile(path.resolve(file))
+  if (!sf) return []
+  const checker = program.getTypeChecker()
   const out: ExportInfo[] = []
-  for (const st of program.body as Node[]) {
-    const summary = summaryBefore(st)
-    if (st.type === 'ExportNamedDeclaration' && st.declaration) {
-      const d: Node = st.declaration
-      if (d.type === 'FunctionDeclaration' || d.type === 'TSDeclareFunction') {
-        out.push({ kind: 'function', name: d.id.name, signature: stripExport(text(st.start, d.body ? d.body.start : d.end).replace(/;$/, '')), summary })
-      } else if (d.type === 'ClassDeclaration') {
-        out.push({ kind: 'class', name: d.id.name, signature: stripExport(text(st.start, d.body.start)), summary })
-      } else if (d.type === 'TSInterfaceDeclaration') {
-        out.push({ kind: 'interface', name: d.id.name, signature: stripExport(text(st.start, d.body.start)), summary })
-      } else if (d.type === 'TSEnumDeclaration') {
-        out.push({ kind: 'enum', name: d.id.name, signature: `enum ${d.id.name}`, summary })
-      } else if (d.type === 'TSTypeAliasDeclaration') {
-        out.push({ kind: 'type', name: d.id.name, signature: stripExport(squash(slice(st))).replace(/;$/, ''), summary })
-      } else if (d.type === 'VariableDeclaration') {
-        for (const v of d.declarations as Node[]) {
-          if (v.id.type !== 'Identifier') continue
-          const init: Node | undefined = v.init
-          const fn = init && (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression')
-          const signature = v.id.typeAnnotation ? `${d.kind} ${text(v.id.start, v.id.end)}` : fn ? `${d.kind} ${v.id.name} = ${text(init.start, init.body.start)}` : `${d.kind} ${v.id.name}`
-          out.push({ kind: 'const', name: v.id.name, signature, summary })
+  const docs = new Map<string, string | undefined>()
+  for (const st of sf.statements) {
+    const name = (st as { name?: ts.Identifier }).name?.text
+    if (name) docs.set(name, summaryOf(st))
+    if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) docs.set(d.name.text, summaryOf(st))
+  }
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && (isExported(st) || isDefault(st)) && (st.name || isDefault(st))) {
+      const sig = head(sf, st, st.body ? st.body.getStart(sf) : st.end)
+      out.push({ kind: isDefault(st) ? 'default' : 'function', name: st.name?.text ?? 'default', signature: sig.replace(/^export\s+(default\s+)?/, ''), summary: summaryOf(st) })
+    } else if (ts.isClassDeclaration(st) && (isExported(st) || isDefault(st))) {
+      const brace = st.members.pos - 1
+      out.push({ kind: isDefault(st) ? 'default' : 'class', name: st.name?.text ?? 'default', signature: head(sf, st, brace).replace(/^export\s+(default\s+)?/, ''), summary: summaryOf(st) })
+    } else if (ts.isInterfaceDeclaration(st) && isExported(st)) {
+      out.push({ kind: 'interface', name: st.name.text, signature: head(sf, st, st.members.pos - 1).replace(/^export\s+/, ''), summary: summaryOf(st) })
+    } else if (ts.isEnumDeclaration(st) && isExported(st)) {
+      out.push({ kind: 'enum', name: st.name.text, signature: `enum ${st.name.text}`, summary: summaryOf(st) })
+    } else if (ts.isTypeAliasDeclaration(st) && isExported(st)) {
+      out.push({ kind: 'type', name: st.name.text, signature: squash(st.getText(sf)).replace(/^export\s+/, '').replace(/;$/, ''), summary: summaryOf(st) })
+    } else if (ts.isVariableStatement(st) && isExported(st)) {
+      const keyword = st.declarationList.flags & ts.NodeFlags.Const ? 'const' : st.declarationList.flags & ts.NodeFlags.Let ? 'let' : 'var'
+      for (const d of st.declarationList.declarations) {
+        if (!ts.isIdentifier(d.name)) continue
+        const fn = d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer))
+        let type: string
+        if (d.type) type = squash(d.type.getText(sf))
+        else if (fn) type = squash(checker.typeToString(checker.getTypeAtLocation(d.name), undefined, ts.TypeFormatFlags.NoTruncation))
+        else type = squash(checker.typeToString(checker.getWidenedType(checker.getTypeAtLocation(d.name)), undefined, ts.TypeFormatFlags.NoTruncation))
+        out.push({ kind: 'const', name: d.name.text, signature: `${keyword} ${d.name.text}: ${type}`, summary: summaryOf(st) })
+      }
+    } else if (ts.isExportDeclaration(st)) {
+      const from = st.moduleSpecifier ? ` from ${st.moduleSpecifier.getText(sf)}` : ''
+      const type = st.isTypeOnly ? 'type ' : ''
+      if (!st.exportClause) out.push({ kind: 'reexport', name: '*', signature: `export ${type}*${from}`, summary: summaryOf(st) })
+      else if (ts.isNamespaceExport(st.exportClause)) out.push({ kind: 'reexport', name: st.exportClause.name.text, signature: `export ${type}* as ${st.exportClause.name.text}${from}`, summary: summaryOf(st) })
+      else
+        for (const el of st.exportClause.elements) {
+          const local = (el.propertyName ?? el.name).text
+          out.push({ kind: 'reexport', name: el.name.text, signature: `export ${type}{ ${el.propertyName ? `${local} as ` : ''}${el.name.text} }${from}`, summary: summaryOf(st) ?? (from ? undefined : docs.get(local)) })
         }
-      }
-    } else if (st.type === 'ExportNamedDeclaration') {
-      const from = st.source ? ` from ${slice(st.source)}` : ''
-      const type = st.exportKind === 'type' ? 'type ' : ''
-      for (const el of st.specifiers as Node[]) {
-        const local = nameOf(el.local)
-        const exported = nameOf(el.exported)
-        out.push({ kind: 'reexport', name: exported, signature: `export ${type}{ ${local !== exported ? `${local} as ` : ''}${exported} }${from}`, summary: summary ?? (from ? undefined : docs.get(local)) })
-      }
-    } else if (st.type === 'ExportAllDeclaration') {
-      const from = ` from ${slice(st.source)}`
-      const type = st.exportKind === 'type' ? 'type ' : ''
-      if (st.exported) out.push({ kind: 'reexport', name: nameOf(st.exported), signature: `export ${type}* as ${nameOf(st.exported)}${from}`, summary })
-      else out.push({ kind: 'reexport', name: '*', signature: `export ${type}*${from}`, summary })
-    } else if (st.type === 'ExportDefaultDeclaration') {
-      const d: Node = st.declaration
-      if (d.type === 'FunctionDeclaration' || d.type === 'TSDeclareFunction') {
-        out.push({ kind: 'default', name: d.id?.name ?? 'default', signature: stripExport(text(st.start, d.body ? d.body.start : d.end).replace(/;$/, '')), summary })
-      } else if (d.type === 'ClassDeclaration') {
-        out.push({ kind: 'default', name: d.id?.name ?? 'default', signature: stripExport(text(st.start, d.body.start)), summary })
-      } else {
-        out.push({ kind: 'default', name: 'default', signature: `export default ${text(d.start, d.end).slice(0, 60)}`, summary })
-      }
-    } else if (st.type === 'TSExportAssignment') {
-      out.push({ kind: 'default', name: 'default', signature: `export = ${text(st.expression.start, st.expression.end).slice(0, 60)}`, summary })
+    } else if (ts.isExportAssignment(st)) {
+      out.push({ kind: 'default', name: 'default', signature: `export default ${squash(st.expression.getText(sf)).slice(0, 60)}`, summary: summaryOf(st) })
     }
   }
   return out
