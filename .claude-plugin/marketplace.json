@@ -1,0 +1,17 @@
+{
+  "name": "bigmistqke-codemap",
+  "owner": { "name": "bigmistqke" },
+  "metadata": {
+    "description": "Agent skills by bigmistqke."
+  },
+  "plugins": [
+    {
+      "name": "codemap",
+      "description": "Find which file does what from the one-line header at the top of every source file, with a CLI that lists, checks and summarises them.",
+      "version": "0.1.0",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/codemap"]
+    }
+  ]
+}
