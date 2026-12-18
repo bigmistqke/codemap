@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Reads files with TypeScript 7's native compiler instead of the JavaScript TypeScript 5 one. It runs through TypeScript's unstable API, so a later TypeScript 7 release may need a codemap update.
+- The output of `codemap <file>` is unchanged, including the inferred types of exports.
+
 ## 0.1.0
 
 First release.

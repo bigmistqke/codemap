@@ -1,6 +1,6 @@
 {
   "name": "@bigmistqke/codemap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A map of a codebase from the one-line JSDoc header at the top of each source file, and the exports of any one file.",
   "license": "MIT",
   "repository": {
@@ -25,7 +25,7 @@
     "prepublishOnly": "pnpm test && pnpm build"
   },
   "dependencies": {
-    "typescript": "^5.8.3"
+    "typescript": "^7.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
